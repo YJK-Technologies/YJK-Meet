@@ -54,7 +54,7 @@ jobs:
       - name: Sync backend code to IIS
         shell: powershell
         run: |
-          $src = "$env:GITHUB_WORKSPACE\client\backend"
+          $src = "$env:GITHUB_WORKSPACE\backend"
           $dest = "C:\inetpub\wwwroot\YJK-Meet-POC\server"
 
           if (!(Test-Path $src)) {

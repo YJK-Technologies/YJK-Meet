@@ -24,3 +24,22 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@keyframes soundWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-wave-1 {
+  animation: soundWave 0.7s ease-in-out infinite;
+}
+.animate-wave-2 {
+  animation: soundWave 0.55s ease-in-out infinite 0.15s;
+}
+.animate-wave-3 {
+  animation: soundWave 0.8s ease-in-out infinite 0.3s;
+}

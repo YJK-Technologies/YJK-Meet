@@ -8,6 +8,7 @@ import { fetchAppointmentByRoom } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import type { Appointment, WaitingParticipant } from '../types';
 import {BACKGROUND_OPTIONS,VirtualBackgroundProcessor,type BackgroundEffectId,} from '../lib/backgroundEffects';
+import { useActiveSpeaker } from '../hooks/useActiveSpeaker';
 
 interface PeerSummary {
   socketId: string;
@@ -66,6 +67,19 @@ interface RemotePeerView {
   isScreenSharing: boolean;
   linkState: PeerLinkState;
   audioBlocked: boolean;
+}
+
+function SpeakingWaveIcon() {
+  return (
+    <span
+      className="inline-flex items-center gap-[2px] h-3.5 px-1"
+      aria-label="Speaking"
+    >
+      <span className="w-[2.5px] h-full bg-blue-400 rounded-full animate-wave-1" />
+      <span className="w-[2.5px] h-full bg-blue-400 rounded-full animate-wave-2" />
+      <span className="w-[2.5px] h-full bg-blue-400 rounded-full animate-wave-3" />
+    </span>
+  );
 }
 
 function extractNameFromEmail(email?: string): string {
@@ -180,6 +194,10 @@ function RemoteParticipantTile({
 }: RemoteParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const displayName = formatCleanName(peer.name, peer.role);
+  const isSpeaking = useActiveSpeaker(
+    peer.stream,
+    peer.micEnabled && peer.linkState === 'connected'
+  );
 
   const attemptPlayback = useCallback(async () => {
     const el = videoRef.current;
@@ -204,10 +222,14 @@ function RemoteParticipantTile({
 
   return (
     <div
-      className={`relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex items-center justify-center ${
+      className={`relative bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center transition-all duration-200 ${
+        isSpeaking
+          ? 'border-2 border-blue-500 ring-2 ring-blue-500/40 shadow-[0_0_24px_rgba(59,130,246,0.35)]'
+          : 'border border-slate-800'
+      } ${
         isFilmstrip
-          ? 'w-52 sm:w-60 lg:w-full aspect-video shrink-0'
-          : 'w-full h-full min-h-[220px] aspect-video'
+          ? 'w-44 sm:w-56 lg:w-full aspect-video shrink-0'
+          : 'w-full aspect-video max-h-[68vh]'
       }`}
     >
       <video
@@ -225,12 +247,27 @@ function RemoteParticipantTile({
       />
 
       {!peer.hasVideo && (
-        <div className="flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-          <div className="w-14 h-14 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-base font-bold text-slate-300">
-            {getInitials(displayName)}
+        <div className="flex flex-col items-center justify-center gap-2 p-3 text-center">
+          <div className="relative">
+            {isSpeaking && (
+              <span className="absolute -inset-2 rounded-full bg-blue-500/25 animate-ping" />
+            )}
+            <div
+              className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-sm sm:text-base font-bold transition-colors ${
+                isSpeaking
+                  ? 'bg-blue-600/30 border-2 border-blue-400 text-white'
+                  : 'bg-slate-800 border border-slate-700 text-slate-300'
+              }`}
+            >
+              {getInitials(displayName)}
+            </div>
           </div>
-          <p className="text-xs font-medium text-slate-400">
-            {peer.linkState === 'connected' ? 'Audio Only' : 'Connecting...'}
+          <p className="text-[11px] sm:text-xs font-medium text-slate-400">
+            {isSpeaking
+              ? 'Speaking...'
+              : peer.linkState === 'connected'
+              ? 'Audio Only'
+              : 'Connecting...'}
           </p>
         </div>
       )}
@@ -269,20 +306,22 @@ function RemoteParticipantTile({
         </button>
       )}
 
-      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/85 border border-slate-800 text-xs font-medium text-slate-100 flex items-center gap-1.5 max-w-[calc(100%-1.5rem)]">
+      <div
+        className={`absolute bottom-2 left-2 sm:bottom-3 sm:left-3 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[11px] sm:text-xs font-medium flex items-center gap-1.5 max-w-[calc(100%-1rem)] border transition-colors ${
+          isSpeaking
+            ? 'bg-blue-950/90 border-blue-500/70 text-white'
+            : 'bg-slate-950/85 border-slate-800 text-slate-100'
+        }`}
+      >
         {peer.role === 'host' && (
-          <Crown
-            className="w-3.5 h-3.5 text-amber-400 shrink-0"
-            aria-label="Host"
-          />
+          <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
         )}
         <span className="truncate">{displayName}</span>
-        {!peer.micEnabled && (
-          <MicOff
-            className="w-3.5 h-3.5 text-red-400 shrink-0"
-            aria-label="Muted"
-          />
-        )}
+        {isSpeaking ? (
+          <SpeakingWaveIcon />
+        ) : !peer.micEnabled ? (
+          <MicOff className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-400 shrink-0" />
+        ) : null}
       </div>
     </div>
   );
@@ -312,7 +351,9 @@ export function MeetingRoom() {
     WaitingParticipant[]
   >([]);
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+  () => typeof window !== 'undefined' && window.innerWidth >= 1024
+);
   const [activeSidebarTab, setActiveSidebarTab] =
     useState<SidebarTab>('participants');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -357,6 +398,12 @@ export function MeetingRoom() {
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const [localMediaStream, setLocalMediaStream] = useState<MediaStream | null>(null);
+  const isLocalSpeaking = useActiveSpeaker(
+    localMediaStream,
+    micEnabled && hasLocalAudio && !leftCall
+  );
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
 
@@ -625,6 +672,7 @@ export function MeetingRoom() {
 
   const stopAllMedia = useCallback(() => {
     stopBackgroundEffectPipeline();
+    setLocalMediaStream(null);
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((track) => track.stop());
       screenStreamRef.current = null;
@@ -1077,6 +1125,7 @@ export function MeetingRoom() {
       }
 
       localStreamRef.current = acquiredStream;
+      setLocalMediaStream(acquiredStream);
       attachLocalStreamToVideo();
 
       const syncSocketPresence = () => {
@@ -1109,6 +1158,7 @@ export function MeetingRoom() {
         }
         hasLeftRef.current = true;
         stopAllMedia();
+        setLocalMediaStream(null);
         closeAllPeerSessions();
         setExpiredReason(
           payload?.reason || 'This meeting has ended and the link has expired.'
@@ -1863,17 +1913,21 @@ export function MeetingRoom() {
       : visibleTileCount === 2
       ? 'grid-cols-1 md:grid-cols-2 max-w-6xl'
       : visibleTileCount <= 4
-      ? 'grid-cols-1 sm:grid-cols-2 max-w-6xl'
+      ? 'grid-cols-2 max-w-6xl'
       : visibleTileCount <= 6
-      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-7xl'
-      : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4 max-w-7xl';
+      ? 'grid-cols-2 lg:grid-cols-3 max-w-7xl'
+      : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 max-w-7xl';
 
   const renderLocalTile = (isFilmstrip = false) => (
     <div
-      className={`relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex items-center justify-center ${
+      className={`relative bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center transition-all duration-200 ${
+        isLocalSpeaking
+          ? 'border-2 border-blue-500 ring-2 ring-blue-500/40 shadow-[0_0_24px_rgba(59,130,246,0.35)]'
+          : 'border border-slate-800'
+      } ${
         isFilmstrip
-          ? 'w-52 sm:w-60 lg:w-full aspect-video shrink-0'
-          : 'w-full h-full min-h-[220px] aspect-video'
+          ? 'w-44 sm:w-56 lg:w-full aspect-video shrink-0'
+          : 'w-full aspect-video max-h-[68vh]'
       }`}
     >
       <video
@@ -1889,12 +1943,27 @@ export function MeetingRoom() {
       />
 
       {!camEnabled && !isScreenSharing && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-slate-900">
-          <div className="w-14 h-14 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-base font-bold text-slate-300">
-            {getInitials(localCleanName)}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900">
+          <div className="relative">
+            {isLocalSpeaking && (
+              <span className="absolute -inset-2 rounded-full bg-blue-500/25 animate-ping" />
+            )}
+            <div
+              className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-sm sm:text-base font-bold transition-colors ${
+                isLocalSpeaking
+                  ? 'bg-blue-600/30 border-2 border-blue-400 text-white'
+                  : 'bg-slate-800 border border-slate-700 text-slate-300'
+              }`}
+            >
+              {getInitials(localCleanName)}
+            </div>
           </div>
-          <p className="text-xs font-medium text-slate-400">
-            {micEnabled ? 'Audio Only' : 'Camera Off'}
+          <p className="text-[11px] sm:text-xs font-medium text-slate-400">
+            {isLocalSpeaking
+              ? 'Speaking...'
+              : micEnabled
+              ? 'Audio Only'
+              : 'Camera Off'}
           </p>
         </div>
       )}
@@ -1922,20 +1991,22 @@ export function MeetingRoom() {
         )}
       </button>
 
-      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/85 border border-slate-800 text-xs font-medium text-slate-100 flex items-center gap-1.5 max-w-[calc(100%-1.5rem)]">
+      <div
+        className={`absolute bottom-2 left-2 sm:bottom-3 sm:left-3 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[11px] sm:text-xs font-medium flex items-center gap-1.5 max-w-[calc(100%-1rem)] border transition-colors ${
+          isLocalSpeaking
+            ? 'bg-blue-950/90 border-blue-500/70 text-white'
+            : 'bg-slate-950/85 border-slate-800 text-slate-100'
+        }`}
+      >
         {isHost && (
-          <Crown
-            className="w-3.5 h-3.5 text-amber-400 shrink-0"
-            aria-label="Host"
-          />
+          <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
         )}
         <span className="truncate">{localCleanName}</span>
-        {!micEnabled && (
-          <MicOff
-            className="w-3.5 h-3.5 text-red-400 shrink-0"
-            aria-label="Muted"
-          />
-        )}
+        {isLocalSpeaking ? (
+          <SpeakingWaveIcon />
+        ) : !micEnabled ? (
+          <MicOff className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-400 shrink-0" />
+        ) : null}
       </div>
     </div>
   );
@@ -2282,29 +2353,29 @@ export function MeetingRoom() {
   // 5. Active Meeting Room UI (Clean Flex Row — Zero Overlap / Zero Horizontal Scrollbar)
   return (
     <div className="h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 flex flex-col">
-      <header className="h-14 sm:h-16 px-3 sm:px-6 border-b border-slate-800/80 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30 bg-slate-950">
-        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <span className="font-display text-base font-bold text-white whitespace-nowrap">
-            YJK Meet
-          </span>
-          <span className="text-slate-600" aria-hidden="true">
-            /
-          </span>
-          <span className="font-mono text-xs font-semibold text-slate-200 tabular-nums whitespace-nowrap">
-            {normalizedRoomId}
-          </span>
+      <header className="h-14 sm:h-16 px-3 sm:px-6 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0 z-30 bg-slate-950">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <span className="font-display text-sm sm:text-base font-bold text-white whitespace-nowrap shrink-0">
+          YJK Meet
+        </span>
+        <span className="hidden sm:inline text-slate-600" aria-hidden="true">
+          /
+        </span>
+        <span className="hidden sm:inline font-mono text-xs font-semibold text-slate-200 tabular-nums whitespace-nowrap">
+          {normalizedRoomId}
+        </span>
 
+        <span
+          title="Overall meeting duration"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-slate-900 border border-slate-800 font-mono text-[11px] sm:text-xs font-semibold text-slate-200 tabular-nums whitespace-nowrap shrink-0"
+        >
           <span
-            title="Overall meeting duration"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 font-mono text-xs font-semibold text-slate-200 tabular-nums whitespace-nowrap"
-          >
-            <span
-              className="w-2 h-2 rounded-full bg-red-500 animate-pulse"
-              aria-hidden="true"
-            />
-            <span>{formatMeetingDuration(elapsedSeconds)}</span>
-          </span>
-        </div>
+            className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-red-500 animate-pulse"
+            aria-hidden="true"
+          />
+          <span>{formatMeetingDuration(elapsedSeconds)}</span>
+        </span>
+      </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <span
@@ -2429,7 +2500,7 @@ export function MeetingRoom() {
           )}
 
           {/* Adaptive Video Stage */}
-          <main className="flex-1 min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto overflow-x-hidden flex items-center justify-center">
+          <main className="flex-1 min-h-0 min-w-0 p-2.5 sm:p-4 overflow-y-auto overflow-x-hidden flex flex-col">
             {hasPresentationSpotlight ? (
               <div className="w-full h-full flex flex-col lg:flex-row gap-3 min-h-0 min-w-0">
                 <div className="flex-1 min-h-[220px] min-w-0 h-full flex items-center justify-center">
@@ -2468,7 +2539,7 @@ export function MeetingRoom() {
               </div>
             ) : (
               <div
-                className={`w-full max-h-full grid ${adaptiveGridClass} gap-3 mx-auto items-center justify-items-center auto-rows-fr`}
+                className={`w-full my-auto grid ${adaptiveGridClass} gap-2.5 sm:gap-4 mx-auto items-center`}
               >
                 {remotePeers.length === 0 ? (
                   <div className="relative w-full h-full min-h-[220px] aspect-video bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex items-center justify-center">
@@ -2519,7 +2590,7 @@ export function MeetingRoom() {
           )}
 
           {/* Bottom Controls + Virtual Backgrounds & Emoji Reactions Popovers */}
-          <footer className="relative py-2.5 sm:py-3.5 px-3 sm:px-6 border-t border-slate-800/80 bg-slate-950/95 shrink-0">
+          <footer className="relative pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:py-3.5 px-3 sm:px-6 border-t border-slate-800/80 bg-slate-950/95 shrink-0">
             {isEffectsMenuOpen && camEnabled && !isScreenSharing && (
               <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-40 bg-slate-900 border border-slate-700 rounded-xl p-3 shadow-2xl w-[calc(100vw-1.5rem)] max-w-sm space-y-2.5">
                 <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">

@@ -1,0 +1,16 @@
+{
+  "name": "yjk-meet-backend",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "https": "node https.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16",
+    "socket.io": "^4.8.4"
+  }
+}
